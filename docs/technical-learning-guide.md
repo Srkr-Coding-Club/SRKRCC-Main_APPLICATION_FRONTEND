@@ -79,6 +79,13 @@ Runs at the network edge before requests reach the App Router:
 * **BFF Proxy Header Forwarding (`src/app/api/proxy/[...path]/route.ts`)**:
   - Forwards upstream `Cache-Control`, `ETag`, and `Last-Modified` headers from Django to the client.
   - Enables browser disk/memory caching and `stale-while-revalidate` for unauthenticated client reads.
+* **Dynamic segments are ISR, not per-request (`generateStaticParams` returning `[]`)**:
+  - In Next.js 15 a `[slug]`/`[code]` route without `generateStaticParams` renders on **every** request, even with `revalidate` set. On Vercel's Hobby plan that burned Active CPU on every hackathon, event, form and certificate page view.
+  - Each dynamic segment therefore exports `generateStaticParams() { return []; }`, on its page or on a pass-through `layout.tsx` (e.g. `src/app/hackathons/[slug]/layout.tsx`, which covers every page under it). Nothing is built ahead of time; each path renders on first visit, is cached, and refreshes on the inherited `revalidate` (1h public, 10m admin). The build table shows these as `●`.
+  - Client-component pages under these segments still fetch user-specific data in the browser, so only the shared shell is cached. A slug that 404s is also cached until the next revalidation.
+  - Add the same export when creating a new dynamic segment, unless it truly needs per-request rendering.
+* **One `/auth/me/` per page load (`src/lib/auth.ts`)**:
+  - `fetchAndSyncCurrentUser()` and `fetchCurrentEmailVerification()` share one in-flight request and its 15-second reuse window. The verification banner reads its state from that answer; only forced checks (buttons, polling while blocked, refocus) make their own request.
 
 ---
 

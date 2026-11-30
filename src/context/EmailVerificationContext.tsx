@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchApi } from '@/lib/api-client';
-import { AUTH_CHANGE_EVENT, getStoredUser } from '@/lib/auth';
+import { AUTH_CHANGE_EVENT, fetchCurrentEmailVerification, getStoredUser } from '@/lib/auth';
 import {
   EmailVerificationState,
   VERIFICATION_REQUIRED_EVENT,
@@ -45,6 +45,15 @@ const REFUSAL_REFRESH_GAP_MS = 2_000;
 const DIALOG_QUIET_MS = 60_000;
 const USER_STORAGE_KEY = 'srkrcc_user';
 
+/** A look that must not reuse the page's shared sign-in answer: a button, or checking again while blocked. */
+async function fetchFreshVerification(): Promise<EmailVerificationState | null> {
+  // silentVerification: a refusal of THIS call must not raise the dialog event, or looking again would loop.
+  const me = await fetchApi<{ email_verification?: EmailVerificationState }>('/auth/me/', {
+    silentAuth: true, silentVerification: true, cache: 'no-store',
+  } as RequestInit);
+  return me?.email_verification ?? null;
+}
+
 export function EmailVerificationProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<EmailVerificationState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -79,11 +88,8 @@ export function EmailVerificationProvider({ children }: { children: React.ReactN
     const mine = epoch.current;
     const run = (async () => {
       try {
-        // silentVerification: a refusal of THIS call must not raise the dialog event, or looking again would loop.
-        const me = await fetchApi<{ email_verification?: EmailVerificationState }>('/auth/me/', {
-          silentAuth: true, silentVerification: true, cache: 'no-store',
-        } as RequestInit);
-        if (mine === epoch.current) setState(me?.email_verification ?? null);
+        const next = options?.force ? await fetchFreshVerification() : await fetchCurrentEmailVerification();
+        if (mine === epoch.current && next !== undefined) setState(next);
       } catch {
         // Signed out, offline or a hiccup: keep whatever we knew rather than flash the screen.
       } finally {

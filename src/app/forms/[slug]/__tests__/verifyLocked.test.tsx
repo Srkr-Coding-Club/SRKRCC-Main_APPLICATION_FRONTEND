@@ -12,6 +12,8 @@ vi.mock('next/navigation', () => ({
 
 const user = { id: 7, email: 'dana@srkr.ac.in', username: 'dana', first_name: 'Dana', role: 'NON_AFFILIATE' };
 vi.mock('@/lib/auth', () => ({
+  // The real one reads the shared /auth/me/ answer; here it goes through the same mocked request.
+  fetchCurrentEmailVerification: () => Promise.resolve(fetchApi('/auth/me/', { silentAuth: true, silentVerification: true })).then((me: any) => me?.email_verification ?? null, () => undefined),
   AUTH_CHANGE_EVENT: 'srkrcc_auth_change',
   getStoredUser: () => user,
   fetchAndSyncCurrentUser: () => Promise.resolve(user),
