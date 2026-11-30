@@ -14,6 +14,8 @@ let signedIn = true;
 let storedRole = 'NON_AFFILIATE';
 const clearAuthSession = vi.fn();
 vi.mock('@/lib/auth', () => ({
+  // The real one reads the shared /auth/me/ answer; here it goes through the same mocked request.
+  fetchCurrentEmailVerification: () => Promise.resolve(fetchApi('/auth/me/', { silentAuth: true, silentVerification: true })).then((me: any) => me?.email_verification ?? null, () => undefined),
   AUTH_CHANGE_EVENT: 'srkrcc_auth_change',
   getStoredUser: () => (signedIn ? { id: 7, email: 'dee@example.org', role: storedRole } : null),
   clearAuthSession: () => clearAuthSession(),

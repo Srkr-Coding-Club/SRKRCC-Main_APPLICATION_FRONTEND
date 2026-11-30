@@ -11,6 +11,8 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: any) => <a 
 
 let signedIn = false;
 vi.mock('@/lib/auth', () => ({
+  // The real one reads the shared /auth/me/ answer; here it goes through the same mocked request.
+  fetchCurrentEmailVerification: () => Promise.resolve(fetchApi('/auth/me/', { silentAuth: true, silentVerification: true })).then((me: any) => me?.email_verification ?? null, () => undefined),
   AUTH_CHANGE_EVENT: 'srkrcc_auth_change',
   getStoredUser: () => (signedIn ? { id: 7, email: 'dee@example.org' } : null),
   clearAuthSession: vi.fn(),

@@ -1,6 +1,7 @@
 'use client';
 
 import type { College } from './colleges';
+import type { EmailVerificationState } from './emailVerification';
 
 export interface AuthUser {
   id: number;
@@ -39,8 +40,16 @@ const SIGNED_OUT_PATHS = ['/login', '/signup'];
 // Short window so Navbar + Hero + AdminGuard on one mount share one /auth/me
 // round trip. Focus resync itself is throttled separately (see below).
 const ME_REUSE_MS = 15_000;
-let inflightMe: Promise<AuthUser | null> | null = null;
-let lastMe: { at: number; user: AuthUser | null } | null = null;
+
+/** One /auth/me/ answer. `emailVerification` is undefined when the server gave no answer to read it from. */
+interface MeAnswer {
+  user: AuthUser | null;
+  emailVerification?: EmailVerificationState | null;
+}
+
+const NO_ANSWER: MeAnswer = { user: null };
+let inflightMe: Promise<MeAnswer> | null = null;
+let lastMe: ({ at: number } & MeAnswer) | null = null;
 
 export function redirectToLogin() {
   if (typeof window === 'undefined') return;
@@ -205,17 +214,29 @@ export function subscribeToAuthResync(onResync: () => void): () => void {
  * See ME_REUSE_MS / inflightMe / lastMe above for the in-flight share.
  */
 export function fetchAndSyncCurrentUser(): Promise<AuthUser | null> {
-  if (typeof window === 'undefined' || !isAuthenticated()) return Promise.resolve(null);
-  if (lastMe && Date.now() - lastMe.at < ME_REUSE_MS) return Promise.resolve(lastMe.user);
+  return loadCurrentUser().then((answer) => answer.user);
+}
+
+/**
+ * The email verification state from the same shared /auth/me/ answer, so the verification banner does not
+ * make a second request on every page load. Undefined when no answer could be read (offline, signed out).
+ */
+export function fetchCurrentEmailVerification(): Promise<EmailVerificationState | null | undefined> {
+  return loadCurrentUser().then((answer) => answer.emailVerification);
+}
+
+function loadCurrentUser(): Promise<MeAnswer> {
+  if (typeof window === 'undefined' || !isAuthenticated()) return Promise.resolve(NO_ANSWER);
+  if (lastMe && Date.now() - lastMe.at < ME_REUSE_MS) return Promise.resolve(lastMe);
   inflightMe ??= syncCurrentUser()
-    .then((user) => { lastMe = { at: Date.now(), user }; return user; })
+    .then((answer) => { lastMe = { at: Date.now(), ...answer }; return answer; })
     .finally(() => { inflightMe = null; });
   return inflightMe;
 }
 
-async function syncCurrentUser(): Promise<AuthUser | null> {
-  if (typeof window === 'undefined') return null;
-  if (!isAuthenticated()) return null;
+async function syncCurrentUser(): Promise<MeAnswer> {
+  if (typeof window === 'undefined') return NO_ANSWER;
+  if (!isAuthenticated()) return NO_ANSWER;
 
   try {
     const fetchMe = () => fetch('/api/proxy/auth/me/', { credentials: 'include', cache: 'no-store' });
@@ -233,9 +254,10 @@ async function syncCurrentUser(): Promise<AuthUser | null> {
       // but the localStorage user + role cookie can outlive it - clear them so
       // isAuthenticated() stops reporting a session that no longer exists.
       clearAuthSession();
-      return null;
+      return NO_ANSWER;
     }
     const data = await res.json();
+    const emailVerification: EmailVerificationState | null = data?.email_verification ?? null;
     if (data && data.email) {
       const user: AuthUser = {
         id: data.id,
@@ -257,11 +279,11 @@ async function syncCurrentUser(): Promise<AuthUser | null> {
         linkedin_profile: data.linkedin_profile,
       };
       setStoredUser(user);
-      return user;
+      return { user, emailVerification };
     }
-    return null;
+    return { user: null, emailVerification };
   } catch {
-    return null;
+    return NO_ANSWER;
   }
 }
 
