@@ -7,6 +7,11 @@ export const alt = 'Certificate verification';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
+// Drawing the card is expensive: each one is drawn on its first request and then served from cache (ISR).
+export async function generateStaticParams() {
+  return [];
+}
+
 const ORANGE = '#FF7A00';
 const BURGUNDY = '#8B2E3B';
 const NAVY = '#1A1A2E';

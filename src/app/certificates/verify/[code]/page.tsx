@@ -7,6 +7,11 @@ export const revalidate = 3600;
 
 type VerifyParams = { params: Promise<{ code: string }> };
 
+// No codes are built ahead of time: each renders on its first visit and is then served from cache (ISR).
+export async function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata({ params }: VerifyParams): Promise<Metadata> {
   const result = await lookupCertificate(decodeURIComponent((await params).code));
   const title = result ? `${result.name}: ${result.subject} certificate` : 'Verify a certificate';

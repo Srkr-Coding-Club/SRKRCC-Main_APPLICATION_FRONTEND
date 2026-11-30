@@ -2,6 +2,11 @@ import type { Metadata } from 'next';
 import { fetchApi } from '@/lib/api-client';
 import { Form } from '@/lib/types';
 
+// No forms are built ahead of time: each renders on its first visit and is then served from cache (ISR).
+export async function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata({
   params,
 }: {
