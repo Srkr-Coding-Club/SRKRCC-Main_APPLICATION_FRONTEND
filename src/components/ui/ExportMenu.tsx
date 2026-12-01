@@ -16,10 +16,12 @@ interface ExportMenuProps {
   subject?: string;
   /** Replaces the button styling when the surrounding toolbar looks different. */
   triggerClassName?: string;
+  /** Visible button text, when a toolbar has more than one export. */
+  label?: string;
 }
 
 /** The one Export control of the app: pick CSV, Excel or JSON and the server's file is downloaded. */
-export function ExportMenu({ onExport, disabled = false, subject, triggerClassName = DEFAULT_TRIGGER }: ExportMenuProps) {
+export function ExportMenu({ onExport, disabled = false, subject, triggerClassName = DEFAULT_TRIGGER, label = 'Export' }: ExportMenuProps) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,7 +87,7 @@ export function ExportMenu({ onExport, disabled = false, subject, triggerClassNa
         className={triggerClassName}
       >
         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        {busy ? 'Preparing…' : 'Export'}
+        {busy ? 'Preparing…' : label}
         <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {open && (

@@ -2,7 +2,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { api } = vi.hoisted(() => ({ api: { myPaymentSteps: vi.fn(), payStep: vi.fn(), paymentStepQrLink: vi.fn() } }));
+const { api } = vi.hoisted(() => ({ api: { myPaymentSteps: vi.fn(), payStep: vi.fn(), paymentStepQrLink: vi.fn(), saveMyStepDetails: vi.fn() } }));
 vi.mock('@/lib/api/hackathons', () => ({
   hackathonApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (api as any)[name](...args) }),
   apiErrorMessage: (err: any, fallback = 'Something went wrong') => err?.message || fallback,
@@ -61,6 +61,57 @@ describe('StepPayments', () => {
     render(<StepPayments hackathon={{ slug: 'demo' } as any} />);
     expect(await screen.findByText(/Amount does not match\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Submit payment/ })).toBeTruthy();
+  });
+
+  const details = (over: Record<string, unknown> = {}) => ({
+    questions: [
+      { key: 'tshirt_size', label: 'T-shirt size', type: 'select', options: ['S', 'M'], required: true, audience: 'all' },
+      { key: 'stay_needed', label: 'Needs a stay the night before', type: 'select', options: ['Yes', 'No'], required: true, audience: 'outside' },
+      { key: 'stay_gender', label: 'Gender (for the hostel)', type: 'select', options: ['Male', 'Female'], required: true, audience: 'outside', show_if: { key: 'stay_needed', equals: 'Yes' } },
+    ],
+    members: [{ user_id: 1, name: 'Asha', outside: false }, { user_id: 2, name: 'Meena', outside: true }],
+    answers: {}, editable: true, complete: false, ...over,
+  });
+  const pick = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } });
+
+  it('asks the leader for each member detail, a stay only for outside members', async () => {
+    api.myPaymentSteps.mockResolvedValue([step({ details: details() })]);
+    api.payStep.mockResolvedValue([step({ can_pay: false, payment: paid(), details: details() })]);
+    render(<StepPayments hackathon={{ slug: 'demo' } as any} />);
+    await screen.findByText('Member details');
+    expect(document.getElementById('step-3-details-1-stay_needed')).toBeNull();
+    fireEvent.click(screen.getByText('pick screenshot'));
+    fireEvent.change(screen.getByLabelText(/Transaction ID/), { target: { value: 'UPI-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit payment/ }));
+    expect(await screen.findByText('Still to fill in:')).toBeTruthy();
+    expect(api.payStep).not.toHaveBeenCalled();
+
+    pick('step-3-details-1-tshirt_size', 'M');
+    pick('step-3-details-2-tshirt_size', 'S');
+    pick('step-3-details-2-stay_needed', 'Yes');
+    pick('step-3-details-2-stay_gender', 'Female');
+    fireEvent.click(screen.getByRole('button', { name: /Submit payment/ }));
+    await waitFor(() => expect(api.payStep).toHaveBeenCalledWith('demo', 3, {
+      transaction_id: 'UPI-1', payment_file_id: 'file-1',
+      member_details: { 1: { tshirt_size: 'M' }, 2: { tshirt_size: 'S', stay_needed: 'Yes', stay_gender: 'Female' } },
+    }));
+  });
+
+  it('lets the leader edit the details while the payment waits, and shows them read-only once verified', async () => {
+    const answers = { 1: { tshirt_size: 'M' }, 2: { tshirt_size: 'S', stay_needed: 'No' } };
+    api.myPaymentSteps.mockResolvedValue([step({ can_pay: false, payment: paid(), details: details({ answers, complete: true }) })]);
+    api.saveMyStepDetails.mockResolvedValue([step({ can_pay: false, payment: paid(), details: details({ answers, complete: true }) })]);
+    render(<StepPayments hackathon={{ slug: 'demo' } as any} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Edit details/ }));
+    pick('step-3-edit-1-tshirt_size', 'S');
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(api.saveMyStepDetails).toHaveBeenCalledWith('demo', 3, { 1: { tshirt_size: 'S' }, 2: { tshirt_size: 'S', stay_needed: 'No' } }));
+
+    cleanup();
+    api.myPaymentSteps.mockResolvedValue([step({ can_pay: false, payment: paid({ status: 'VERIFIED' }), details: details({ answers, editable: false, complete: true }) })]);
+    render(<StepPayments hackathon={{ slug: 'demo' } as any} />);
+    expect(await screen.findByText(/ask the organizers to change them/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Edit details/ })).toBeNull();
   });
 
   it('tells the other members that the leader pays', async () => {

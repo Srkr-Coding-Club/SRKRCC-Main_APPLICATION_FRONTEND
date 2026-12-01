@@ -470,6 +470,50 @@ def make_team_hackathon(args):
     emit({'team': team.pk})
 
 
+def make_step_details_hackathon(args):
+    """A hackathon whose team Alpha (leader and a member from the host college, one member from another college) was
+    shortlisted in a published round and owes the Phase 2 fee, which asks nothing about the members yet."""
+    from apps.hackathons.models import EntryStatus, Hackathon, PaymentStep, Round, RoundEntry
+    from apps.hackathons.tests.helpers import make_team
+    now = timezone.now()
+    hack, _ = Hackathon.objects.get_or_create(slug=args.slug, defaults=dict(
+        title='Details Fest', theme='Phase 2', description='d', start_date=now + timedelta(days=20),
+        end_date=now + timedelta(days=21), status='LIVE', min_team_size=1, max_team_size=4,
+    ))
+    leader, inside, outside = (User.objects.get(email__iexact=email) for email in (args.leader, args.inside, args.outside))
+    User.objects.filter(pk=outside.pk).update(other_college_name='Vishnu Institute of Technology')
+    team = make_team(hack, leader, inside, outside, name='Alpha')
+    round_obj = Round.objects.create(hackathon=hack, order=1, name='Idea review', results_published=True)
+    RoundEntry.objects.create(round=round_obj, team=team, status=EntryStatus.SHORTLISTED)
+    step = PaymentStep.objects.create(hackathon=hack, round=round_obj, name='Phase 2 fee', fee_per_person=300, affiliate_fee_per_person=150, payment_note='UPI: club@upi')
+    emit({'team': team.pk, 'step': step.pk})
+
+
+def add_step_payment(args):
+    """The leader's Phase 2 payment, as if submitted (no screenshot: the S3 stand-in is not needed)."""
+    from apps.hackathons import payment_steps
+    from apps.hackathons.models import PaymentStep, StepPayment, Team
+    step = PaymentStep.objects.get(hackathon__slug=args.slug)
+    team = Team.objects.get(hackathon__slug=args.slug, name='Alpha')
+    owed = payment_steps.quote(step, team)
+    payment = StepPayment.objects.create(step=step, hackathon=step.hackathon, team=team, submitted_by=team.leader, amount=owed['total'],
+                                         breakdown=owed['members'], transaction_id=args.reference)
+    emit({'payment': payment.pk})
+
+
+def step_details_state(args):
+    from apps.hackathons.models import PaymentStep, StepPayment, StepTeamDetails
+    step = PaymentStep.objects.get(hackathon__slug=args.slug)
+    row = StepTeamDetails.objects.filter(step=step).first()
+    by_email = {str(m.user_id): m.user.email for m in step.hackathon.memberships.select_related('user')}
+    payment = StepPayment.objects.filter(step=step).order_by('-id').first()
+    emit({
+        'config': step.member_details, 'host_college': step.hackathon.host_college,
+        'answers': {by_email[uid]: answers for uid, answers in (row.answers if row else {}).items()},
+        'payment': payment.status if payment else None,
+    })
+
+
 def team_status_of(args):
     from apps.hackathons.models import Team, WithdrawalRequest
     team = Team.objects.get(hackathon__slug=args.slug, name=args.team)
@@ -923,7 +967,10 @@ p = sub.add_parser('register_event'); p.set_defaults(fn=register_event); p.add_a
 p = sub.add_parser('event_state'); p.set_defaults(fn=event_state); p.add_argument('slug')
 p = sub.add_parser('set_reminder_emails'); p.set_defaults(fn=set_reminder_emails); p.add_argument('email'); p.add_argument('enabled', choices=['on', 'off'])
 p = sub.add_parser('make_team_hackathon'); p.set_defaults(fn=make_team_hackathon); p.add_argument('slug'); p.add_argument('email'); p.add_argument('--title', default='Withdraw Hack'); p.add_argument('--team', default='Alpha'); p.add_argument('--start-days', type=float, default=20)
-p = sub.add_parser('team_status_of'); p.set_defaults(fn=team_status_of); p.add_argument('slug'); p.add_argument('team')
+p = sub.add_parser('make_step_details_hackathon'); p.set_defaults(fn=make_step_details_hackathon); p.add_argument('slug'); p.add_argument('leader'); p.add_argument('inside'); p.add_argument('outside')
+p = sub.add_parser('add_step_payment'); p.set_defaults(fn=add_step_payment); p.add_argument('slug'); p.add_argument('--reference', default='UPI-LIVE-1')
+p = sub.add_parser('step_details_state'); p.set_defaults(fn=step_details_state); p.add_argument('slug')
+p = sub.add_parser('team_status_of');p.set_defaults(fn=team_status_of); p.add_argument('slug'); p.add_argument('team')
 for name, fn in (('send_event_reminders', send_event_reminders), ('mailbox', mailbox), ('clear_mailbox', clear_mailbox), ('clear_cache', clear_cache), ('run_reminders', run_reminders)):
     sub.add_parser(name).set_defaults(fn=fn)
 

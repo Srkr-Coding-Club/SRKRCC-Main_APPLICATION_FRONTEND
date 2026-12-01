@@ -1,17 +1,32 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock, IndianRupee, Lock, XCircle } from 'lucide-react';
-import type { Hackathon, MyPaymentStep } from '@/lib/types';
+import { CheckCircle2, Clock, IndianRupee, Lock, Pencil, Shirt, XCircle } from 'lucide-react';
+import type { Hackathon, MemberAnswers, MyPaymentStep, StepTeamDetailsBlock } from '@/lib/types';
 import { apiErrorMessage, hackathonApi } from '@/lib/api/hackathons';
 import type { UploadedFile } from '@/lib/fileUpload';
 import { IDEA_FILE_RULES, uploadStepPayment } from '@/lib/ideaUpload';
+import { cleanAnswers, missingAnswers } from '@/lib/memberDetails';
 import FileUploadField from '@/components/forms/FileUploadField';
 import { FieldError, FieldLabel, SpotlightInput, fieldErrorId } from '@/components/ui/InputField';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { formatDateTime } from './HackathonAnnouncementsFeed';
+import { MemberDetailsFields, MemberDetailsTable } from './MemberDetailsFields';
 import { PaymentQr } from './PaymentQr';
-import { BTN_ACCENT, H2, PANEL } from './dashboardStyles';
+import { BTN_ACCENT, BTN_QUIET, FIELD_INPUT, FIELD_LABEL, H2, PANEL } from './dashboardStyles';
+
+const FIELD_CLASSES = { input: FIELD_INPUT, label: FIELD_LABEL };
+
+function MissingList({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+      <p className="font-bold">Still to fill in:</p>
+      <ul className="mt-1 list-disc pl-4">{items.slice(0, 8).map((item) => <li key={item}>{item}</li>)}</ul>
+      {items.length > 8 && <p className="mt-1">and {items.length - 8} more.</p>}
+    </div>
+  );
+}
 
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 
@@ -44,6 +59,10 @@ function StepPaymentCard({ slug, step, onPaid, onReload }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ transaction_id?: string; payment_file_id?: string }>({});
   const [busy, setBusy] = useState(false);
+  const details = step.details;
+  const [answers, setAnswers] = useState<MemberAnswers>(details?.answers ?? {});
+  const [missing, setMissing] = useState<string[]>([]);
+  useEffect(() => setAnswers(step.details?.answers ?? {}), [step.details]);
   const upload = useMemo(
     () => (file: File, progress: (fraction: number) => void, signal: AbortSignal) => uploadStepPayment(slug, step.id, file, progress, signal),
     [slug, step.id],
@@ -58,12 +77,17 @@ function StepPaymentCard({ slug, step, onPaid, onReload }: {
     const next: typeof errors = {};
     if (!proof) next.payment_file_id = 'Add the screenshot of your payment.';
     if (!reference.trim()) next.transaction_id = 'Enter the transaction ID of your payment.';
+    const stillMissing = details ? missingAnswers(details, answers) : [];
     setErrors(next);
+    setMissing(stillMissing);
     setProblem(null);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length || stillMissing.length) return;
     setBusy(true);
     try {
-      onPaid(await hackathonApi.payStep(slug, step.id, { transaction_id: reference.trim(), payment_file_id: proof!.upload_id }));
+      onPaid(await hackathonApi.payStep(slug, step.id, {
+        transaction_id: reference.trim(), payment_file_id: proof!.upload_id,
+        ...(details ? { member_details: cleanAnswers(details, answers) } : {}),
+      }));
       setProof(null);
       setReference('');
     } catch (err: any) {
@@ -118,6 +142,8 @@ function StepPaymentCard({ slug, step, onPaid, onReload }: {
         </p>
       )}
 
+      {details && !step.can_pay && <SavedDetails slug={slug} stepId={step.id} details={details} isLeader={step.is_leader} onSaved={onPaid} />}
+
       {step.can_pay && (
         <form onSubmit={submit} className="space-y-4 border-t border-journey-text/10 pt-4">
           {step.has_qr && (
@@ -127,6 +153,14 @@ function StepPaymentCard({ slug, step, onPaid, onReload }: {
             </div>
           )}
           {step.payment_note && <p className="whitespace-pre-line text-sm text-journey-text/80">{step.payment_note}</p>}
+          {details && (
+            <div className="space-y-2">
+              <p className="flex items-center gap-1.5 text-sm font-bold text-journey-text"><Shirt className="h-4 w-4 text-journey-accent" aria-hidden="true" /> Member details</p>
+              <p className="text-xs text-journey-muted">Fill these in for each member. You can change them until the organizers verify the payment.</p>
+              <MemberDetailsFields idPrefix={`step-${step.id}-details`} block={details} value={answers} onChange={setAnswers} classes={FIELD_CLASSES} disabled={busy} />
+              <MissingList items={missing} />
+            </div>
+          )}
           <div className="space-y-1.5">
             <FieldLabel htmlFor={`${inputId}-file`} required>Screenshot of your payment</FieldLabel>
             <FileUploadField
@@ -165,5 +199,71 @@ function StepPaymentCard({ slug, step, onPaid, onReload }: {
       )}
       {!step.is_leader && !payment && <p className="text-xs text-journey-muted">Only your team leader can pay this.</p>}
     </section>
+  );
+}
+
+/** The member details once the payment is in: the team reads them, and the leader edits them until it is verified. */
+function SavedDetails({ slug, stepId, details, isLeader, onSaved }: {
+  slug: string; stepId: number; details: StepTeamDetailsBlock; isLeader: boolean; onSaved: (steps: MyPaymentStep[]) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [answers, setAnswers] = useState<MemberAnswers>(details.answers);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const startEditing = () => {
+    setAnswers(details.answers);
+    setMissing([]);
+    setProblem(null);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    const stillMissing = missingAnswers(details, answers);
+    setMissing(stillMissing);
+    setProblem(null);
+    if (stillMissing.length) return;
+    setBusy(true);
+    try {
+      onSaved(await hackathonApi.saveMyStepDetails(slug, stepId, cleanAnswers(details, answers)));
+      setEditing(false);
+    } catch (err) {
+      setProblem(apiErrorMessage(err, 'Could not save the details.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-journey-text/10 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-sm font-bold text-journey-text"><Shirt className="h-4 w-4 text-journey-accent" aria-hidden="true" /> Member details</p>
+        {details.editable && !editing && (
+          <button type="button" onClick={startEditing} className={BTN_QUIET}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit details</button>
+        )}
+      </div>
+      {editing ? (
+        <>
+          <MemberDetailsFields idPrefix={`step-${stepId}-edit`} block={details} value={answers} onChange={setAnswers} classes={FIELD_CLASSES} disabled={busy} />
+          <MissingList items={missing} />
+          {problem && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{problem}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void save()} disabled={busy} className={BTN_ACCENT}>{busy ? 'Saving…' : 'Save details'}</button>
+            <button type="button" onClick={() => setEditing(false)} disabled={busy} className={BTN_QUIET}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="text-journey-text"><MemberDetailsTable block={details} answers={details.answers} caption="Member details" /></div>
+          <p className="text-xs text-journey-muted">
+            {!details.complete && 'Some details are missing. '}
+            {!isLeader
+              ? 'Your team leader fills these in and can change them until the payment is verified.'
+              : details.editable ? 'You can change them until the organizers verify the payment.' : 'The payment is verified: ask the organizers to change them.'}
+          </p>
+        </>
+      )}
+    </div>
   );
 }

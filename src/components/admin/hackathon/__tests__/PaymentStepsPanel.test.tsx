@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { admin, toast } = vi.hoisted(() => ({
-  admin: { paymentSteps: vi.fn(), rounds: vi.fn(), paymentStepQueue: vi.fn(), verifyStepPayment: vi.fn(), rejectStepPayment: vi.fn(), remindPaymentStep: vi.fn() },
+  admin: {
+    paymentSteps: vi.fn(), rounds: vi.fn(), paymentStepQueue: vi.fn(), verifyStepPayment: vi.fn(), rejectStepPayment: vi.fn(), remindPaymentStep: vi.fn(),
+    saveTeamStepDetails: vi.fn(), createPaymentStep: vi.fn(),
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock('@/lib/api/hackathons', () => ({
@@ -18,6 +21,7 @@ const counts = { due: 2, unpaid: 1, pending: 1, verified: 0, rejected: 0 };
 const stepInfo = {
   id: 3, name: 'Phase 2 fee', round: 7, round_name: 'Idea round', round_published: true, fee_per_person: 200, affiliate_fee_per_person: 100,
   deadline: null, payment_note: '', required_for_projects: true, is_active: true, order: 1, qr: null, counts,
+  member_details: {}, member_questions: [] as any[],
 };
 const quote = { members: [{ user_id: 1, name: 'Asha', affiliate: true, fee: 100 }, { user_id: 2, name: 'Meena', affiliate: false, fee: 200 }], total: 300 };
 const queue = {
@@ -29,10 +33,26 @@ const queue = {
         id: 9, status: 'PENDING', amount: 300, breakdown: quote.members, transaction_id: 'UPI-1', reason: '', submitted_at: '', reviewed_at: null,
         screenshot: null, reviewed_by: null, duplicate_reference: true,
       },
+      details: null as any,
     },
-    { team_id: 2, team_name: 'Beta', leader_name: 'Ravi', leader_email: '', leader_phone: '', quote, due: true, payment: null },
+    { team_id: 2, team_name: 'Beta', leader_name: 'Ravi', leader_email: '', leader_phone: '', quote, due: true, payment: null, details: null as any },
   ],
+  summary: null as any,
 };
+
+const sizeQuestion = { key: 'tshirt_size', label: 'T-shirt size', type: 'select', options: ['S', 'M', 'L'], required: true, audience: 'all' };
+const detailsBlock = {
+  questions: [sizeQuestion], members: [{ user_id: 1, name: 'Asha', outside: false }, { user_id: 2, name: 'Meena', outside: true }],
+  answers: { 1: { tshirt_size: 'M' } }, editable: true, complete: false,
+};
+const withDetails = () => ({
+  step: { ...stepInfo, member_questions: [sizeQuestion] },
+  rows: queue.rows.map((row) => ({ ...row, details: detailsBlock })),
+  summary: {
+    submitted: { teams: 1, members: 2, incomplete_teams: 1, questions: [{ key: 'tshirt_size', label: 'T-shirt size', counts: [{ option: 'M', count: 1 }] }], arrivals: [{ hour: '2026-12-17T21:00:00', count: 2 }] },
+    verified: { teams: 0, members: 0, incomplete_teams: 0, questions: [{ key: 'tshirt_size', label: 'T-shirt size', counts: [{ option: 'M', count: 0 }] }], arrivals: [] },
+  },
+});
 
 beforeEach(() => {
   Object.values(admin).forEach((fn) => fn.mockReset());
@@ -87,5 +107,36 @@ describe('PaymentStepsPanel', () => {
     fireEvent.change(screen.getByLabelText(/Why is it being rejected/), { target: { value: 'Blurry' } });
     fireEvent.click(reject);
     await waitFor(() => expect(admin.rejectStepPayment).toHaveBeenCalledWith('demo', 9, 'Blurry'));
+  });
+
+  it('sets up the member details with a new step', async () => {
+    admin.createPaymentStep.mockResolvedValue(stepInfo);
+    render(<PaymentStepsPanel slug="demo" canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add payment step/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /T-shirt size for every member/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Stay the night before/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(admin.createPaymentStep).toHaveBeenCalled());
+    expect(admin.createPaymentStep.mock.calls[0][1].member_details).toEqual({
+      tshirt: { enabled: true, required: true, sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'] },
+      accommodation: { enabled: true, required: true },
+      questions: [],
+    });
+  });
+
+  it('counts the member details and lets an organizer correct a team', async () => {
+    const full = withDetails();
+    admin.paymentStepQueue.mockResolvedValue(full);
+    admin.saveTeamStepDetails.mockResolvedValue(full);
+    render(<PaymentStepsPanel slug="demo" canEdit={false} />);
+    expect(await screen.findByText('Arrivals (stay)')).toBeTruthy();
+    expect(screen.getByText(/1 with details missing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Verified only' }));
+    expect(screen.getByText(/0 teams, 0 members/)).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit details/ })[0]);
+    fireEvent.change(screen.getByLabelText('T-shirt size', { selector: '#team-1-details-2-tshirt_size' }), { target: { value: 'L' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(admin.saveTeamStepDetails).toHaveBeenCalledWith('demo', 3, 1, { 1: { tshirt_size: 'M' }, 2: { tshirt_size: 'L' } }));
   });
 });

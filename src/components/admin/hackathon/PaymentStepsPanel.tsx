@@ -18,6 +18,9 @@ import { PaymentQr } from '@/components/hackathons/PaymentQr';
 import { formatDateTime } from '@/components/hackathons/HackathonAnnouncementsFeed';
 import { BTN_GHOST, BTN_PRIMARY, INPUT, LABEL, PANEL, fromLocalInput, toLocalInput } from './shared';
 import { LoadError } from './LoadError';
+import {
+  MemberDetailsConfigEditor, MemberDetailsSummaryView, TeamDetailsEditor, fromMemberDetailsDraft, toMemberDetailsDraft,
+} from './StepMemberDetailsAdmin';
 
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 const STATUS: Record<string, { tone: PillTone; label: string }> = {
@@ -184,7 +187,10 @@ function StepDetail({ slug, step, canEdit, onEdit, onRemove, onChanged }: {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void remind()} disabled={reminding || counts.unpaid === 0} className={BTN_GHOST}><BellRing className="h-3.5 w-3.5" /> {reminding ? 'Sending…' : 'Remind unpaid teams'}</button>
-          <ExportMenu subject="payments" disabled={counts.due === 0} onExport={(format) => hackathonApi.exportFile(slug, 'step-payments', format, { step: step.id })} />
+          <ExportMenu subject="payments" label={step.member_questions.length > 0 ? 'Export payments' : 'Export'} disabled={counts.due === 0} onExport={(format) => hackathonApi.exportFile(slug, 'step-payments', format, { step: step.id })} />
+          {step.member_questions.length > 0 && (
+            <ExportMenu subject="member details" label="Export member details" disabled={counts.due === 0} onExport={(format) => hackathonApi.exportFile(slug, 'step-members', format, { step: step.id })} />
+          )}
           {canEdit && <button type="button" onClick={onEdit} className={BTN_GHOST}><Pencil className="h-3.5 w-3.5" /> Edit</button>}
           {canEdit && <button type="button" onClick={onRemove} className={BTN_GHOST} aria-label={`Remove ${step.name}`}><Trash2 className="h-3.5 w-3.5" /></button>}
         </div>
@@ -192,6 +198,7 @@ function StepDetail({ slug, step, canEdit, onEdit, onRemove, onChanged }: {
 
       {canEdit && <StepQr slug={slug} step={step} onChanged={onChanged} />}
       {loadError && <LoadError message={loadError} onRetry={load} />}
+      {queue?.summary && <MemberDetailsSummaryView summary={queue.summary} />}
 
       <div role="tablist" aria-label="Filter payments" className="flex flex-wrap gap-1.5">
         {filters.map(([value, label]) => (
@@ -236,6 +243,7 @@ function StepDetail({ slug, step, canEdit, onEdit, onRemove, onChanged }: {
                 {payment?.screenshot && (
                   <IdeaFileActions slug={slug} link={(inline) => hackathonApi.stepPaymentScreenshotLink(slug, payment.id, inline)} file={payment.screenshot} label="Screenshot" />
                 )}
+                <TeamDetailsEditor slug={slug} stepId={step.id} row={row} onSaved={setQueue} />
                 {payment && payment.status !== 'PENDING' && payment.reviewed_by && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {payment.status === 'VERIFIED' ? 'Verified' : 'Rejected'} by {payment.reviewed_by} on {formatDateTime(payment.reviewed_at)}.
@@ -315,6 +323,7 @@ function StepForm({ slug, rounds, step, onClose, onSaved }: {
   const [note, setNote] = useState(start.payment_note);
   const [required, setRequired] = useState(start.required_for_projects);
   const [active, setActive] = useState(step?.is_active ?? true);
+  const [memberDetails, setMemberDetails] = useState(() => toMemberDetailsDraft(step?.member_details));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -326,6 +335,7 @@ function StepForm({ slug, rounds, step, onClose, onSaved }: {
       name: name.trim(), round: round ? Number(round) : null, fee_per_person: Math.max(0, Math.floor(Number(fee) || 0)),
       affiliate_fee_per_person: Math.max(0, Math.floor(Number(affiliateFee) || 0)), deadline: fromLocalInput(deadline),
       payment_note: note, required_for_projects: required, is_active: active,
+      member_details: fromMemberDetailsDraft(memberDetails),
     };
     try {
       const saved = step ? await hackathonApi.admin.updatePaymentStep(slug, step.id, body) : await hackathonApi.admin.createPaymentStep(slug, body);
@@ -383,6 +393,8 @@ function StepForm({ slug, rounds, step, onClose, onSaved }: {
           <textarea id="step-note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} className={INPUT} placeholder="UPI ID, account name, instructions…" />
           {fieldError('payment_note')}
         </div>
+        <MemberDetailsConfigEditor value={memberDetails} onChange={setMemberDetails} />
+        {fieldError('member_details')}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} className="accent-[#FF7A00]" /> Lock project submission until the payment is verified</label>
         {step && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="accent-[#FF7A00]" /> Active (teams are asked to pay)</label>}
         <p className="text-[11px] text-slate-500 dark:text-slate-400">The QR code is added after saving, from the step&apos;s panel.</p>

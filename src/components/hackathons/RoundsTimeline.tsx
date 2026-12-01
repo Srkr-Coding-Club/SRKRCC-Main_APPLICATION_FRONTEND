@@ -56,7 +56,7 @@ export function RoundsTimeline({ rounds, isLeader }: { rounds: ParticipantRound[
                 <div className="text-sm text-journey-text/80"><MarkdownRenderer content={r.description} /></div>
               )}
               {!entry && r.effective_status !== 'UPCOMING' && (
-                <p className="text-xs text-journey-muted">Your team is not part of this round.</p>
+                <p className="text-xs text-journey-muted">Your team isn&apos;t listed in this round yet. If you think that&apos;s a mistake, contact the organizers.</p>
               )}
               {entry && r.results_published && entry.feedback?.trim() && (
                 <div className="rounded-lg border border-journey-text/10 bg-journey-text/[0.03] px-3 py-2 text-xs">
