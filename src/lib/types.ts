@@ -188,6 +188,8 @@ export interface Hackathon {
   /** An active payment step exists: the team dashboard only asks for its payments then. */
   has_payment_steps?: boolean;
   eligibility?: HackathonEligibility;
+  /** The college hosting the event; members of any other college are "outside" (asked about a stay on payment steps). */
+  host_college?: string;
   rules?: string;
   require_rules_acceptance?: boolean;
   registration_questions?: RegistrationQuestion[];
@@ -2407,6 +2409,51 @@ export interface StepPaymentInfo {
   reviewed_at: string | null;
 }
 
+// --- Member details on a payment step (T-shirt, stay the night before, organizers' questions) ---
+
+export type MemberQuestionType = 'text' | 'textarea' | 'select' | 'checkbox' | 'url' | 'number' | 'datetime';
+export type MemberQuestionAudience = 'all' | 'outside';
+
+/** One question the leader answers per member; `show_if` = only once another answer equals a value. */
+export interface MemberQuestion {
+  key: string;
+  label: string;
+  type: MemberQuestionType;
+  required: boolean;
+  options?: string[];
+  audience: MemberQuestionAudience;
+  show_if?: { key: string; equals: string };
+}
+
+/** The organizers' setup of a step's member details (presets plus their own questions). */
+export interface MemberDetailsConfig {
+  tshirt?: { enabled: boolean; required: boolean; sizes: string[] };
+  accommodation?: { enabled: boolean; required: boolean };
+  questions?: { key?: string; label: string; type: Exclude<MemberQuestionType, 'datetime'>; required: boolean; options?: string[]; audience: MemberQuestionAudience }[];
+}
+
+export type MemberAnswerValue = string | boolean;
+/** `{"<user id>": {"<question key>": value}}` */
+export type MemberAnswers = Record<string, Record<string, MemberAnswerValue>>;
+
+/** One team's member details: the questions, its members (outside = not from the host college) and their answers. */
+export interface StepTeamDetailsBlock {
+  questions: MemberQuestion[];
+  members: { user_id: number; name: string; outside: boolean }[];
+  answers: MemberAnswers;
+  editable: boolean;
+  complete: boolean;
+}
+
+export interface MemberDetailsSummary {
+  teams: number;
+  members: number;
+  incomplete_teams: number;
+  questions: { key: string; label: string; counts: { option: string; count: number }[] }[];
+  /** Arrivals of members needing a stay, per hour (local ISO, no zone). */
+  arrivals: { hour: string; count: number }[];
+}
+
 /** A step the person's team has to pay, from `my-payment-steps`. */
 export interface MyPaymentStep {
   id: number;
@@ -2423,6 +2470,8 @@ export interface MyPaymentStep {
   payment: StepPaymentInfo | null;
   is_leader: boolean;
   can_pay: boolean;
+  /** Null when the step asks nothing about the members. */
+  details: StepTeamDetailsBlock | null;
 }
 
 export interface PaymentStepCounts {
@@ -2448,11 +2497,14 @@ export interface PaymentStepInfo {
   is_active: boolean;
   order: number;
   qr: { id: string; name: string } | null;
+  member_details: MemberDetailsConfig;
+  /** `member_details` expanded into the questions teams answer. */
+  member_questions: MemberQuestion[];
   counts: PaymentStepCounts;
 }
 
 export type PaymentStepDraft = Pick<PaymentStepInfo, 'name' | 'round' | 'fee_per_person' | 'affiliate_fee_per_person' | 'deadline' | 'payment_note' | 'required_for_projects'>
-  & { is_active?: boolean };
+  & { is_active?: boolean; member_details?: MemberDetailsConfig };
 
 export interface StepPaymentQueueRow {
   team_id: number;
@@ -2464,9 +2516,13 @@ export interface StepPaymentQueueRow {
   /** False for a team whose payment is still waiting although it no longer owes the step (unshortlisted, withdrawn...). */
   due: boolean;
   payment: (StepPaymentInfo & { screenshot: IdeaFileInfo | null; reviewed_by: string | null; duplicate_reference: boolean }) | null;
+  /** Null when the step asks nothing about the members. Organizers may always edit. */
+  details: StepTeamDetailsBlock | null;
 }
 
 export interface StepPaymentQueue {
   step: PaymentStepInfo;
   rows: StepPaymentQueueRow[];
+  /** Counts over teams whose payment is in (`submitted` = waiting or verified) and the verified ones only. */
+  summary: { submitted: MemberDetailsSummary; verified: MemberDetailsSummary } | null;
 }

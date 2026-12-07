@@ -5,6 +5,7 @@ import { ClipboardList, Gauge, Layers, ListChecks, Save, ShieldCheck } from 'luc
 import type {
   Hackathon, HackathonEligibility, HackathonFeatureKey, HackathonFeatures, RegistrationQuestion, RegistrationQuestionType,
 } from '@/lib/types';
+import { DEFAULT_COLLEGE_NAME } from '@/lib/colleges';
 import { MarkdownEditor } from '@/components/ui/MarkdownEditor';
 import { Switch } from '@/components/ui/Switch';
 import { TagInput } from '@/components/ui/TagInput';
@@ -22,7 +23,7 @@ interface QuestionDraft {
   optionsText: string;
 }
 
-const QUESTION_TYPES: { value: RegistrationQuestionType; label: string }[] = [
+export const QUESTION_TYPES: { value: RegistrationQuestionType; label: string }[] = [
   { value: 'text', label: 'Short answer' },
   { value: 'textarea', label: 'Long answer' },
   { value: 'select', label: 'Pick one' },
@@ -64,6 +65,7 @@ export function RegistrationControlsTab({ hackathon, onSaved }: RegistrationCont
   const [maxParticipants, setMaxParticipants] = useState('');
   const [waitlist, setWaitlist] = useState(false);
   const [eligibility, setEligibility] = useState<HackathonEligibility>({});
+  const [hostCollege, setHostCollege] = useState('');
   const [rules, setRules] = useState('');
   const [requireRules, setRequireRules] = useState(false);
   const [questions, setQuestions] = useState<QuestionDraft[]>([]);
@@ -75,6 +77,7 @@ export function RegistrationControlsTab({ hackathon, onSaved }: RegistrationCont
     setMaxParticipants(hackathon.max_participants ? String(hackathon.max_participants) : '');
     setWaitlist(Boolean(hackathon.waitlist_enabled));
     setEligibility(hackathon.eligibility ?? {});
+    setHostCollege(hackathon.host_college ?? '');
     setRules(hackathon.rules ?? '');
     setRequireRules(Boolean(hackathon.require_rules_acceptance));
     setQuestions((hackathon.registration_questions ?? []).map(toDraft));
@@ -91,6 +94,7 @@ export function RegistrationControlsTab({ hackathon, onSaved }: RegistrationCont
       max_participants: parseLimit(maxParticipants),
       waitlist_enabled: waitlist,
       eligibility,
+      host_college: hostCollege.trim(),
       rules,
       require_rules_acceptance: requireRules && rules.trim() !== '',
       registration_questions: questions.map(fromDraft),
@@ -162,6 +166,19 @@ export function RegistrationControlsTab({ hackathon, onSaved }: RegistrationCont
           </div>
         </div>
         {fieldError('eligibility')}
+        <div className="max-w-md">
+          <label htmlFor="host-college" className={LABEL}>Host college</label>
+          <input
+            id="host-college" list="host-college-suggestions" value={hostCollege} maxLength={200}
+            onChange={(e) => setHostCollege(e.target.value)} placeholder={DEFAULT_COLLEGE_NAME} className={INPUT}
+          />
+          <datalist id="host-college-suggestions"><option value={DEFAULT_COLLEGE_NAME} /></datalist>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Members whose profile college is different are from outside, and payment steps can ask them about a stay the night before.
+            Blank = everyone is asked.
+          </p>
+          {fieldError('host_college')}
+        </div>
         <div className="max-w-sm">
           <label htmlFor="reveal-at" className={LABEL}>Reveal problem statements at</label>
           <input id="reveal-at" type="datetime-local" value={revealAt} onChange={(e) => setRevealAt(e.target.value)} className={INPUT} />

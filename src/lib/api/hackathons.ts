@@ -2,6 +2,7 @@ import { fetchApi } from '@/lib/api-client';
 import { downloadServerExport, type ExportFormat } from '@/lib/exportApi';
 import type {
   AdminRoundEntry,
+  MemberAnswers,
   MyPaymentStep,
   PaymentStepDraft,
   PaymentStepInfo,
@@ -110,7 +111,7 @@ const patch = (body: unknown): RequestInit => ({ method: 'PATCH', body: JSON.str
 const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
 
 /** The downloads the server renders for one hackathon (apps/hackathons/exports.py). */
-export type HackathonExportKind = 'teams' | 'participants' | 'ideas' | 'submissions' | 'rounds' | 'check-in' | 'check-in-teams' | 'check-in-by-team' | 'check-in-matrix' | 'payments' | 'step-payments' | 'finder-seekers' | 'finder-teams';
+export type HackathonExportKind = 'teams' | 'participants' | 'ideas' | 'submissions' | 'rounds' | 'check-in' | 'check-in-teams' | 'check-in-by-team' | 'check-in-matrix' | 'payments' | 'step-payments' | 'step-members' | 'finder-seekers' | 'finder-teams';
 
 /** Typed wrappers for /api/hackathons/* (see apps/hackathons/urls.py). */
 export const hackathonApi = {
@@ -151,8 +152,11 @@ export const hackathonApi = {
     fetchApi<{ file: IdeaFileInfo; post: { url: string; fields: Record<string, string> }; max_bytes: number }>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/files/`, json(body)),
   stepPaymentFileComplete: (slug: string, stepId: number, fileId: string) =>
     fetchApi<{ file: IdeaFileInfo }>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/files/${fileId}/`, { method: 'POST' }),
-  payStep: (slug: string, stepId: number, body: { transaction_id: string; payment_file_id: string }) =>
+  payStep: (slug: string, stepId: number, body: { transaction_id: string; payment_file_id: string; member_details?: MemberAnswers }) =>
     fetchApi<MyPaymentStep[]>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/pay/`, json(body)),
+  /** The leader updates the member details until the payment is verified. */
+  saveMyStepDetails: (slug: string, stepId: number, memberDetails: MemberAnswers) =>
+    fetchApi<MyPaymentStep[]>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/details/`, put({ member_details: memberDetails })),
   /** A short link to the step's QR code: organizers and the teams that have to pay it. */
   paymentStepQrLink: (slug: string, stepId: number) =>
     fetchApi<{ url: string; expires_in: number; inline: boolean }>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/qr/link/`),
@@ -332,6 +336,9 @@ export const hackathonApi = {
       fetchApi<StepPaymentQueue>(`/hackathons/${enc(slug)}/step-payments/${paymentId}/verify/`, json({})),
     rejectStepPayment: (slug: string, paymentId: number, reason: string) =>
       fetchApi<StepPaymentQueue>(`/hackathons/${enc(slug)}/step-payments/${paymentId}/reject/`, json({ reason })),
+    /** Add or correct a team's member details at any time, paid or not. */
+    saveTeamStepDetails: (slug: string, stepId: number, teamId: number, memberDetails: MemberAnswers) =>
+      fetchApi<StepPaymentQueue>(`/hackathons/${enc(slug)}/payment-steps/${stepId}/teams/${teamId}/details/`, put({ member_details: memberDetails })),
     /** Add a session of your own: a title, a day, optional times, and who checks in. */
     // --- judging a round ---
     roundEvaluation: (slug: string, id: number) => fetchApi<RoundEvaluation>(`/hackathons/${enc(slug)}/rounds/${id}/evaluation/`),
